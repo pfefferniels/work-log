@@ -1,11 +1,13 @@
 """Pasted passages in prompts, recovered from Claude Code's prompt history.
 
-Transcripts store a prompt with its pastes expanded. ~/.claude/history.jsonl keeps it as displayed, with a
-placeholder for every paste of several lines; shorter pastes leave no trace and count as typed.
+Transcripts store a prompt with its pastes expanded, newer ones in <pasted_content> tags. For the older ones,
+~/.claude/history.jsonl keeps the prompt as displayed, with a placeholder for every paste of several lines; shorter
+pastes leave no trace there and count as typed.
 """
 
 import re
 from bisect import bisect_left, bisect_right
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from itertools import chain, pairwise
@@ -16,6 +18,8 @@ from jsonl import records
 
 HISTORY = Path.home() / ".claude" / "history.jsonl"
 PLACEHOLDER = re.compile(r"\[Pasted text #\d+(?: \+\d+ lines)?\]")
+TAGGED = re.compile(r'<pasted_content id="([^"]+)">(.*?)</pasted_content id="\1">', re.S)
+PASTE_TAG = re.compile(r'</?pasted_content id="[^"]+">')
 WINDOW = timedelta(minutes=2)
 
 
@@ -38,10 +42,12 @@ class Pastes:
     displayed: tuple[Displayed, ...]
 
     def segments(self, prompt: str, at: datetime) -> tuple[Segment, ...]:
+        if tagged := [found.span(2) for found in TAGGED.finditer(prompt)]:
+            return untagged(split(prompt, tagged))
         moments = [d.at for d in self.displayed]
         nearby = self.displayed[bisect_left(moments, at - WINDOW):bisect_right(moments, at + WINDOW)]
         match = next(filter(None, (d.pattern.fullmatch(prompt) for d in nearby)), None)
-        return split(prompt, match) if match else (Segment(prompt, False),)
+        return split(prompt, map(match.span, range(1, match.re.groups + 1))) if match else (Segment(prompt, False),)
 
 
 def load() -> Pastes:
@@ -69,7 +75,14 @@ def loose(typed: str) -> str:
     return r"\s*" + r"\s+".join(map(re.escape, typed.split())) + r"\s*"
 
 
-def split(prompt: str, match: re.Match) -> tuple[Segment, ...]:
-    bounds = [0, *chain.from_iterable(match.span(group) for group in range(1, match.re.groups + 1)), len(prompt)]
+def split(prompt: str, pasted: Iterable[tuple[int, int]]) -> tuple[Segment, ...]:
+    bounds = [0, *chain.from_iterable(pasted), len(prompt)]
     pieces = (Segment(prompt[start:end].strip(), number % 2 == 1) for number, (start, end) in enumerate(pairwise(bounds)))
     return tuple(piece for piece in pieces if piece.text)
+
+
+def untagged(segments: Iterable[Segment]) -> tuple[Segment, ...]:
+    """The typed pieces without the halves of the tags around the pastes between them."""
+    bare = (Segment(segment.text if segment.pasted else PASTE_TAG.sub("", segment.text).strip(), segment.pasted)
+            for segment in segments)
+    return tuple(piece for piece in bare if piece.text)

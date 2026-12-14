@@ -22,8 +22,11 @@ NOT_TYPED = (
     "<local-command", "<task-notification", "<system-reminder", "<bash-", "Caveat:",
     "[Request interrupted", "This session is being continued", "Base directory for this skill",
     "Another Claude session sent a message", "<teammate-message", "<agent-message", "<cross-session-message",
-    "[Subagent hand-back]", "Stop hook feedback:",
+    "[Subagent hand-back]", "Stop hook feedback:", "[Image: original ", "<artifact-content-authored-by-others/>",
+    "## Page contract", "Quickstart, for the Artifact types", "Draw as the engineer who has to live with the decision",
 )
+PAGE_STATE = re.compile(r"<artifact-view-context\b.*?</artifact-view-context>", re.S)
+RELAYED_COMMENT = re.compile(r"^=== BEGIN ARTIFACT COMMENT (\w+) ===\n(.*?)\n=== END ARTIFACT COMMENT \1 ===$", re.S | re.M)
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 COMMAND_NAME = re.compile(r"<command-name>/?([^<]+)</command-name>")
 COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
@@ -149,15 +152,17 @@ def timed_events(record: dict, typed: bool) -> Iterator[Event]:
 
 def typed_text(record: dict) -> str | None:
     """The text of a prompt the researcher wrote, or None for tool results, notifications and injected context."""
-    if record.get("isMeta") or record.get("isSidechain") or record.get("isCompactSummary"):
+    if any(record.get(flag) for flag in ("isMeta", "isSynthetic", "isSidechain", "isCompactSummary")):
         return None
     if record.get("promptSource") == "system" or (record.get("origin") or {}).get("kind") == "task-notification":
         return None
-    text = message_text(record.get("message") or {})
+    text = PAGE_STATE.sub("", message_text(record.get("message") or {}) or "").strip()
     if not text or text.startswith(NOT_TYPED):
         return None
     if text.startswith("<command-"):
         return slash_command(text)
+    if text.startswith("[Artifact comment sent to Claude]"):
+        return relayed_comment(text)
     return text
 
 
@@ -173,6 +178,12 @@ def message_text(message: dict) -> str | None:
     text = "\n".join(part.get("text", "") for part in parts if part.get("type") == "text").strip()
     images = any(part.get("type") == "image" for part in parts)
     return text or ("[image]" if images else None)
+
+
+def relayed_comment(text: str) -> str | None:
+    """The comment itself, without the instructions Claude Code wraps around it."""
+    comment = RELAYED_COMMENT.search(text)
+    return re.sub(r"^> ?", "", comment.group(2), flags=re.M).strip() or None if comment else None
 
 
 def slash_command(text: str) -> str | None:

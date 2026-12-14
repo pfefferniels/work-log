@@ -3,8 +3,8 @@
 import os
 import sqlite3
 import sys
-from collections.abc import Iterable, Iterator, Sequence
-from concurrent.futures import ProcessPoolExecutor
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from operator import attrgetter
@@ -17,7 +17,9 @@ import session
 from session import Session
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "work-log"
-PARSER_VERSION = "4"
+PARSER_VERSION = "5"
+CLOUD_WORKERS = 6
+Row = tuple[str, str, str | None]
 
 
 @dataclass(frozen=True)
@@ -83,13 +85,26 @@ def refresh_cloud(db: sqlite3.Connection, known: dict[str, str]) -> tuple[dict[s
     signatures = {key: f"{PARSER_VERSION}|{summary.get('last_event_at')}" for key, summary in summaries.items()}
     stale = [key for key in summaries if known.get(key) != signatures[key]]
     report(f"Cloud: {len(summaries)} sessions, {len(stale)} to fetch")
-    rows = [fetched(client, key, summaries[key], signatures[key]) for key in stale]
-    store(db, filter(None, rows))
-    missed = rows.count(None)
+    missed = fetch_into(db, stale, lambda key: fetched(client, key, summaries[key], signatures[key]))
     return summaries, [f"{missed} cloud sessions could not be fetched; an earlier copy is used where one is cached."] if missed else []
 
 
-def fetched(client: cloud.Client, key: str, summary: dict, signature: str) -> tuple[str, str, str | None] | None:
+def fetch_into(db: sqlite3.Connection, keys: Sequence[str], fetch: Callable[[str], Row | None]) -> int:
+    """Fetch several sessions at once and commit each as it arrives, so that an interrupted run keeps what it has;
+    returns how many failed."""
+    missed = 0
+    with ThreadPoolExecutor(CLOUD_WORKERS) as pool:
+        for done, row in enumerate(pool.map(fetch, keys), 1):
+            if row:
+                store(db, [row])
+                db.commit()
+            missed += row is None
+            if done % 20 == 0:
+                report(f"Cloud: {done} of {len(keys)} done")
+    return missed
+
+
+def fetched(client: cloud.Client, key: str, summary: dict, signature: str) -> Row | None:
     """The cache row of a cloud session, or None when the API failed; the session is tried again on the next run."""
     try:
         return key, signature, dumps_or_none(cloud.read(client, summary))
@@ -98,7 +113,7 @@ def fetched(client: cloud.Client, key: str, summary: dict, signature: str) -> tu
         return None
 
 
-def store(db: sqlite3.Connection, rows: Iterable[tuple[str, str, str | None]]) -> None:
+def store(db: sqlite3.Connection, rows: Iterable[Row]) -> None:
     db.executemany("insert or replace into parsed values (?, ?, ?)", rows)
 
 

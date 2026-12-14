@@ -40,8 +40,9 @@ marked with [...]. The script admits an omission only when every omitted word is
 - `emendations.json` lists every correction and omission as a pair of the words as typed and their correction, \
 with the model that proposed it. The original reading of a bracketed passage, and the place of an omission, can \
 be found there.
-- Pasted passages are shown collapsed and left uncorrected. Only pastes of several lines can be recognized; \
-shorter ones are treated as typed.
+- Pasted passages are shown collapsed and left uncorrected. Before 20 September 2026 only pastes of several lines \
+can be recognized; shorter ones are treated as typed.
+- Texts the tools insert into a conversation on their own (instructions, notes on images, summaries) are left out.
 - Square brackets that were part of a prompt as typed cannot be told apart from editorial ones; \
 `emendations.json` settles such cases.
 - Access tokens and keys are replaced by `[credential withheld]`.

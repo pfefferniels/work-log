@@ -16,6 +16,8 @@ from timeline import Activity, Event, Prompt, Reply, ToolCall, build_turns
 
 CODEX = Path.home() / ".codex"
 SHELL_CALLS = frozenset({"exec_command", "shell", "shell_command", "local_shell_call"})
+IDE_CONTEXT = "# Context from my IDE setup:"
+IDE_REQUEST = "## My request for Codex:"
 
 
 @dataclass(frozen=True)
@@ -83,7 +85,7 @@ def rollout_events(record: dict, model: str, typed: bool) -> Iterator[Event]:
         return
     payload = record.get("payload") or {}
     match record.get("type"), payload.get("type"):
-        case "event_msg", "user_message" if typed and (text := str(payload.get("message") or "").strip()):
+        case "event_msg", "user_message" if typed and (text := typed_text(str(payload.get("message") or ""))):
             yield Prompt(at, text)
         case "event_msg", "token_count":
             usage = (payload.get("info") or {}).get("last_token_usage") or {}
@@ -93,6 +95,11 @@ def rollout_events(record: dict, model: str, typed: bool) -> Iterator[Event]:
             yield from tool_events(at, payload)
         case _:
             yield Activity(at)
+
+
+def typed_text(message: str) -> str:
+    """The message without the list of open files the IDE extension puts before it."""
+    return (message.partition(IDE_REQUEST)[2] if message.lstrip().startswith(IDE_CONTEXT) else message).strip()
 
 
 def tool_events(at: datetime, payload: dict) -> Iterator[Event]:

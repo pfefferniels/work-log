@@ -18,7 +18,7 @@ Rows are sorted by active time. Where Zeitraum, Modell, Modus or Commits repeat 
 
 ## How it works
 
-1. **Harvest.** All local Claude Code transcripts (every project directory, subagents included), Codex sessions and Claude Code cloud sessions are reduced to turns: one prompt of the researcher and the work until the next one. Only the prompts, timestamps, reply sizes and tool-call inputs are read, never tool output or reply text. Results are cached in `~/.cache/work-log/`.
+1. **Harvest.** All local Claude Code transcripts (every project directory, subagents included), Codex sessions and Claude Code cloud sessions are reduced to turns: one prompt of the researcher and the work until the next one. Only the prompts, timestamps, reply sizes and tool-call inputs are read, never tool output or reply text. Texts that Claude Code or Codex insert as if they were prompts (instructions, notes on images, summaries) are left out, and of a comment relayed from an artifact only the comment itself is kept. Results are cached in `~/.cache/work-log/`.
 2. **Link.** Each `git commit` the agent ran is matched against the history of the repositories in scope by subject and author date, which survive renamed folders, rebases and squash merges. Commits made by hand are matched by time and edited files.
 3. **Dossier.** The sessions in scope are written out as sequences of prompts with the commits they led to.
 4. **Intentions.** Claude reads the dossier and groups turns into intentions (the guidance is in `SKILL.md`).
@@ -62,7 +62,7 @@ This writes one Markdown file per day into a folder named after the scope. Each 
 
 Prompts are often dictated or typed in haste. A small model (Haiku 5.5 by default) turns them into a clean reading text: it corrects misspellings, dictation errors, faulty grammar and punctuation, writes out colloquial contractions, and omits interjections, exclamations of frustration and emoticons. The script admits only small, local corrections of words that occur in the prompt (at most four words replaced and two added, in order), so that no correction rewords a passage, and an omission only when every omitted word is such an exclamation. Corrected or added words and punctuation marks stand in square brackets, and omissions are marked with `[...]`. Admitted changes are kept in `emendations.json` in the output directory, which records the original reading of every bracketed passage and every omission. A passage goes to the model again only when these rules change (`RULES` in `emendation.py`), so a later run otherwise leaves published text unchanged. To reject a correction, delete it from its entry and run again.
 
-Pasted passages are recognized through Claude Code's prompt history (`~/.claude/history.jsonl`), which marks pastes of several lines. They are shown collapsed and never corrected. Shorter pastes leave no trace there and are treated as typed.
+Pasted passages are shown collapsed and never corrected. Transcripts since about 20 September 2026 mark them with tags. In older ones they are recognized through Claude Code's prompt history (`~/.claude/history.jsonl`), which marks only pastes of several lines, so shorter ones are treated as typed.
 
 If the output directory has no `README.md`, one stating these editorial principles is written. The model reads each passage without the rest of the session, so its corrections deserve a look before publication.
 
