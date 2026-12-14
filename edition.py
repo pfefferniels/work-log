@@ -8,6 +8,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from ipaddress import ip_address
 from itertools import groupby
 from operator import attrgetter
 from pathlib import Path
@@ -45,7 +46,7 @@ can be recognized; shorter ones are treated as typed.
 - Texts the tools insert into a conversation on their own (instructions, notes on images, summaries) are left out.
 - Square brackets that were part of a prompt as typed cannot be told apart from editorial ones; \
 `emendations.json` settles such cases.
-- Access tokens and keys are replaced by `[credential withheld]`.
+- Access tokens and keys are replaced by `[credential withheld]`, public server addresses by `[address withheld]`.
 """
 
 CREDENTIAL = re.compile(
@@ -54,6 +55,7 @@ CREDENTIAL = re.compile(
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
     re.S,
 )
+IPV4 = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)")
 
 
 @dataclass(frozen=True)
@@ -149,7 +151,14 @@ def quoted(text: str) -> str:
 
 
 def withheld(text: str) -> str:
-    return CREDENTIAL.sub("[credential withheld]", text)
+    return IPV4.sub(public_address_withheld, CREDENTIAL.sub("[credential withheld]", text))
+
+
+def public_address_withheld(found: re.Match) -> str:
+    try:
+        return "[address withheld]" if ip_address(found[0]).is_global else found[0]
+    except ValueError:
+        return found[0]
 
 
 def collapsed(summary: str, quoted_body: str) -> str:
