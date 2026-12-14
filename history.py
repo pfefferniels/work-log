@@ -33,11 +33,14 @@ class Repository:
 
     @classmethod
     def containing(cls, path: Path) -> "Repository":
-        """The main repository of `path`, also when `path` lies in one of its worktrees."""
+        """The main repository of `path`, also when `path` lies in one of its worktrees, named as its origin is:
+        a local folder may keep a name the project has since dropped."""
         common = Path(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
         root = common.parent if common.name == ".git" else common
-        remotes = git(root, "remote", "-v").split()
-        return cls(root, root.name, tuple(sorted({m.group(1) for m in map(REMOTE_SLUG.search, remotes) if m})))
+        remotes = dict(line.split()[:2] for line in git(root, "remote", "-v").splitlines())
+        slugs = {name: m.group(1) for name, url in remotes.items() if (m := REMOTE_SLUG.search(url))}
+        name = slugs["origin"].rpartition("/")[2] if "origin" in slugs else root.name
+        return cls(root, name, tuple(sorted(set(slugs.values()))))
 
 
 @dataclass(frozen=True)
