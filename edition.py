@@ -46,7 +46,8 @@ can be recognized; shorter ones are treated as typed.
 - Texts the tools insert into a conversation on their own (instructions, notes on images, summaries) are left out.
 - Square brackets that were part of a prompt as typed cannot be told apart from editorial ones; \
 `emendations.json` settles such cases.
-- Access tokens and keys are replaced by `[credential withheld]`, public server addresses by `[address withheld]`.
+- Access tokens and keys are replaced by `[credential withheld]`, e-mail addresses and public server \
+addresses by `[address withheld]`.
 """
 
 CREDENTIAL = re.compile(
@@ -55,6 +56,7 @@ CREDENTIAL = re.compile(
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
     re.S,
 )
+EMAIL = re.compile(r"\b(?!git@)[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
 IPV4 = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)")
 
 
@@ -151,7 +153,8 @@ def quoted(text: str) -> str:
 
 
 def withheld(text: str) -> str:
-    return IPV4.sub(public_address_withheld, CREDENTIAL.sub("[credential withheld]", text))
+    without_mail = EMAIL.sub("[address withheld]", CREDENTIAL.sub("[credential withheld]", text))
+    return IPV4.sub(public_address_withheld, without_mail)
 
 
 def public_address_withheld(found: re.Match) -> str:

@@ -21,6 +21,7 @@ PLACEHOLDER = re.compile(r"\[Pasted text #\d+(?: \+\d+ lines)?\]")
 TAGGED = re.compile(r'<pasted_content id="([^"]+)">(.*?)</pasted_content id="\1">', re.S)
 PASTE_TAG = re.compile(r'</?pasted_content id="[^"]+">')
 WINDOW = timedelta(minutes=2)
+BARE_WINDOW = timedelta(seconds=2)
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,11 @@ class Displayed:
 
     at: datetime
     pattern: re.Pattern
+    bare: bool
+
+    def match(self, prompt: str, at: datetime) -> re.Match | None:
+        """A prompt without typed words matches any other, so it has to be the one sent at that moment."""
+        return self.pattern.fullmatch(prompt) if abs(self.at - at) <= (BARE_WINDOW if self.bare else WINDOW) else None
 
 
 @dataclass(frozen=True)
@@ -46,7 +52,7 @@ class Pastes:
             return untagged(split(prompt, tagged))
         moments = [d.at for d in self.displayed]
         nearby = self.displayed[bisect_left(moments, at - WINDOW):bisect_right(moments, at + WINDOW)]
-        match = next(filter(None, (d.pattern.fullmatch(prompt) for d in nearby)), None)
+        match = next(filter(None, (d.match(prompt, at) for d in nearby)), None)
         return split(prompt, map(match.span, range(1, match.re.groups + 1))) if match else (Segment(prompt, False),)
 
 
@@ -54,7 +60,7 @@ def load() -> Pastes:
     if not HISTORY.exists():
         return Pastes(())
     found = (
-        Displayed(moment(record["timestamp"]), pattern(record["display"]))
+        Displayed(moment(record["timestamp"]), pattern(record["display"]), not PLACEHOLDER.sub("", record["display"]).strip())
         for record in records(HISTORY)
         if isinstance(record.get("display"), str) and PLACEHOLDER.search(record["display"])
         and isinstance(record.get("timestamp"), (int, float))
